@@ -41,6 +41,7 @@ var (
 	wgMu             sync.Mutex // Protects WireGuard operations
 	notifyURL        string
 	proxyRelay       *relay.UDPProxyServer
+	proxyRelayTCP    *relay.TCPProxyServer
 	proxySNI         *proxy.SNIProxy
 	doTrafficShaping bool
 )
@@ -367,6 +368,13 @@ func main() {
 	}
 	defer proxyRelay.Stop()
 
+	// Start TCP relay server for fallback transport
+	proxyRelayTCP = relay.NewTCPProxyServer(":21821", proxyRelay)
+	if err := proxyRelayTCP.Start(); err != nil {
+		logger.Fatal("Failed to start TCP proxy server: %v", err)
+	}
+	defer proxyRelayTCP.Stop()
+
 	// TODO: WE SHOULD PULL THIS OUT OF THE CONFIG OR SOMETHING
 	// 		 SO YOU DON'T NEED TO SET THIS SEPARATELY
 	// Parse local overrides
@@ -428,6 +436,9 @@ func main() {
 		}
 		if proxyRelay != nil {
 			proxyRelay.Stop()
+		}
+		if proxyRelayTCP != nil {
+			_ = proxyRelayTCP.Stop()
 		}
 		return nil
 	})

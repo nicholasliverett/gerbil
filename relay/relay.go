@@ -153,6 +153,8 @@ type UDPProxyServer struct {
 	// Communication pattern tracking for rebuilding sessions
 	// Key format: "clientIP:clientPort-destIP:destPort"
 	commPatterns sync.Map
+	// Writers for sending responses back to clients (udp or tcp)
+	responseWriters sync.Map // map[string]func([]byte) error
 	// ReachableAt is the URL where this server can be reached
 	ReachableAt string
 }
@@ -324,6 +326,20 @@ func (s *UDPProxyServer) packetWorker() {
 		// Return the buffer to the pool for reuse.
 		bufferPool.Put(packet.data[:1500])
 	}
+}
+
+func (s *UDPProxyServer) SetTCPResponseWriter(addrKey string, writer func([]byte) error) {
+	if addrKey == "" || writer == nil {
+		return
+	}
+	s.responseWriters.Store(addrKey, writer)
+}
+
+func (s *UDPProxyServer) RemoveResponseWriter(addrKey string) {
+	if addrKey == "" {
+		return
+	}
+	s.responseWriters.Delete(addrKey)
 }
 
 // decryptMessage decrypts the message using the server's private key
@@ -647,8 +663,13 @@ func (s *UDPProxyServer) handleResponses(conn *net.UDPConn, destAddr *net.UDPAdd
 			}
 		}
 
-		// Forward the response back through the main listener
-		_, err = s.conn.WriteToUDP(buffer[:n], remoteAddr)
+		// Forward the response back through the main listener (UDP), unless
+		// the client is connected via TCP relay and has a custom response writer.
+		if writer, ok := s.responseWriters.Load(remoteAddr.String()); ok {
+			err = writer.(func([]byte) error)(buffer[:n])
+		} else {
+			_, err = s.conn.WriteToUDP(buffer[:n], remoteAddr)
+		}
 		if err != nil {
 			logger.Error("Failed to forward response: %v", err)
 		}
