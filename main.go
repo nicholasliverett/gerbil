@@ -368,8 +368,8 @@ func main() {
 	}
 	defer proxyRelay.Stop()
 
-	// Start TCP relay server for fallback transport
-	proxyRelayTCP = relay.NewTCPProxyServer(":21821", proxyRelay)
+	// Start TCP relay server for fallback transport behind Traefik :443
+	proxyRelayTCP = relay.NewTCPProxyServer(":8444", proxyRelay)
 	if err := proxyRelayTCP.Start(); err != nil {
 		logger.Fatal("Failed to start TCP proxy server: %v", err)
 	}
